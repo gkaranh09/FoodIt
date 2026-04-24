@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import TrackingMap from './TrackingMap';
 
 const OrderDetailsLightbox = ({ order, onClose, currentUser }) => {
   if (!order) return null;
@@ -10,10 +11,16 @@ const OrderDetailsLightbox = ({ order, onClose, currentUser }) => {
       backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000,
       display: 'flex', justifyContent: 'center', alignItems: 'center'
     }}>
-      <div style={{
+      <style>{`
+        .hide-scroll-modal::-webkit-scrollbar {
+          display: none;
+        }
+      `}</style>
+      <div className="hide-scroll-modal" style={{
         background: 'var(--bg-card, #fff)', color: 'var(--text-main, #f8fafc)',
         padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '500px',
-        maxHeight: '90vh', overflowY: 'auto', position: 'relative'
+        maxHeight: '90vh', overflowY: 'auto', overflowX: 'hidden', position: 'relative',
+        scrollbarWidth: 'none', msOverflowStyle: 'none'
       }}>
         <button onClick={onClose} style={{
           position: 'absolute', top: '1rem', right: '1rem',
@@ -45,6 +52,18 @@ const OrderDetailsLightbox = ({ order, onClose, currentUser }) => {
              <span>₹{order.totalPrice?.toFixed(2)}</span>
           </div>
         </div>
+
+        {order.status === 'Out for Delivery' && currentUser?.role === 'User' && (
+          <TrackingMap 
+            orderId={order._id} 
+            initialCustomerLocation={
+              order.deliveryLocation?.coordinates?.length === 2 
+                ? [order.deliveryLocation.coordinates[1], order.deliveryLocation.coordinates[0]]
+                : [19.0760, 72.8777]
+            }
+            token={currentUser.token} 
+          />
+        )}
       </div>
     </div>
   );

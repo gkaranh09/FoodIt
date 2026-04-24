@@ -2,6 +2,8 @@ import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
 import { Truck, CheckCircle, Navigation } from 'lucide-react';
+import { io } from 'socket.io-client';
+import TrackingMap from '../components/TrackingMap';
 
 const DeliveryDashboard = () => {
   const { user } = useContext(AuthContext);
@@ -9,16 +11,91 @@ const DeliveryDashboard = () => {
   const [myDeliveries, setMyDeliveries] = useState([]);
   const [otpInput, setOtpInput] = useState({});
 
+  const [myLocation, setMyLocation] = useState(null);
+
+  useEffect(() => {
+    // Fetch initial location to sync with DB and use for nearby queries
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          setMyLocation({ lat: latitude, lng: longitude });
+          
+          // Save immediately upon login/mount
+          axios.put('/api/delivery-partners/location', { latitude, longitude }, {
+             headers: { Authorization: `Bearer ${user.token}` }
+          }).catch(err => console.error(err));
+        },
+        (error) => {
+          console.warn('Geolocation Error:', error.message);
+        }
+      );
+    }
+  }, [user.token]);
+
   useEffect(() => {
     fetchData();
     const poll = setInterval(fetchData, 10000);
     return () => clearInterval(poll);
-  }, []);
+  }, [myLocation]);
+
+  const activeOrderId = myDeliveries.find(m => m.status === 'Out for Delivery')?._id;
+
+  // Real-time location tracking logic
+  useEffect(() => {
+    let watchId;
+    let socket;
+
+    if (activeOrderId) {
+      const SOCKET_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+      
+      socket.on('connect', () => {
+        console.log('Driver Socket Connected');
+      });
+
+      if ('geolocation' in navigator) {
+        watchId = navigator.geolocation.watchPosition(
+          (position) => {
+            const { latitude, longitude } = position.coords;
+            setMyLocation({ lat: latitude, lng: longitude }); // Immediately update local Driver View Map
+            // Emit to server
+            socket.emit('locationUpdate', {
+              orderId: activeOrderId,
+              location: { lat: latitude, lng: longitude }
+            });
+
+            // Phase A requirement: also update via API for $near queries
+            if (Math.random() < 0.1) { // 10% chance to update DB just to simulate throttling
+               axios.put('/api/delivery-partners/location', { latitude, longitude }, {
+                 headers: { Authorization: `Bearer ${user.token}` }
+               }).catch(err => console.error(err));
+            }
+          },
+          (error) => {
+            console.error('Geolocation Error:', error.message);
+            if (error.code === 1) alert("Please allow Location Access for Live Tracking to work.");
+          },
+          { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
+        );
+      }
+    }
+
+    return () => {
+      if (watchId) navigator.geolocation.clearWatch(watchId);
+      if (socket) socket.disconnect();
+    };
+  }, [activeOrderId, user.token]);
 
   const fetchData = async () => {
     try {
       const config = { headers: { Authorization: `Bearer ${user.token}` } };
-      const resPending = await axios.get('/api/orders/deliveries/pending', config);
+      let queryUrl = '/api/orders/deliveries/pending';
+      if (myLocation) {
+        queryUrl += `?lat=${myLocation.lat}&lng=${myLocation.lng}`;
+      }
+      
+      const resPending = await axios.get(queryUrl, config);
       setPendingDeliveries(resPending.data);
       
       const resMine = await axios.get('/api/orders/deliveries/mine', config);
@@ -34,7 +111,7 @@ const DeliveryDashboard = () => {
       await axios.patch(`/api/orders/${id}/accept-delivery`, {}, config);
       fetchData();
     } catch (error) {
-      alert("Error accepting delivery");
+      alert(error.response?.data?.message || "Error accepting delivery");
     }
   };
 
@@ -56,6 +133,8 @@ const DeliveryDashboard = () => {
     setOtpInput({ ...otpInput, [id]: value });
   };
 
+  const hasActiveDelivery = myDeliveries.some(m => m.status === 'Out for Delivery');
+
   return (
     <div className="flex gap-6 flex-col">
       <h2>Delivery Partner Dashboard</h2>
@@ -75,7 +154,12 @@ const DeliveryDashboard = () => {
                   <span className="badge badge-ready">Waiting</span>
                 </div>
                 
-                <button onClick={() => acceptDelivery(order._id)} className="btn btn-primary w-full flex justify-center items-center gap-2" style={{width: '100%'}}>
+                <button 
+                  onClick={() => acceptDelivery(order._id)} 
+                  className={`btn ${hasActiveDelivery ? 'btn-secondary' : 'btn-primary'} w-full flex justify-center items-center gap-2`} 
+                  style={{width: '100%', opacity: hasActiveDelivery ? 0.5 : 1, cursor: hasActiveDelivery ? 'not-allowed' : 'pointer'}}
+                  disabled={hasActiveDelivery}
+                >
                   <Truck size={18} /> Accept Delivery Request
                 </button>
               </div>
@@ -101,6 +185,20 @@ const DeliveryDashboard = () => {
                 <div style={{marginBottom: '1.5rem'}}>
                   <p><strong>Customer:</strong> {order.user?.name}</p>
                   <p><strong>Amount:</strong> ₹{order.totalPrice}</p>
+                </div>
+
+                <div style={{marginBottom: '1.5rem'}}>
+                  <TrackingMap 
+                    orderId={order._id}
+                    initialCustomerLocation={
+                      order.deliveryLocation?.coordinates?.length === 2 
+                        ? [order.deliveryLocation.coordinates[1], order.deliveryLocation.coordinates[0]]
+                        : [19.0760, 72.8777]
+                    }
+                    token={user.token}
+                    isDriver={true}
+                    driverCurrentLocation={myLocation ? [myLocation.lat, myLocation.lng] : null}
+                  />
                 </div>
 
                 <div style={{background: 'rgba(0,0,0,0.2)', padding: '1rem', borderRadius: '8px'}}>

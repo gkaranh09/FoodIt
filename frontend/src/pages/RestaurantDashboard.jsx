@@ -77,6 +77,19 @@ const RestaurantDashboard = () => {
     }
   };
 
+  const cancelOrder = async (id, e) => {
+    if (e) e.stopPropagation();
+    try {
+      const config = { headers: { Authorization: `Bearer ${user.token}` } };
+      await axios.patch(`/api/orders/${id}/cancel`, {}, config);
+      fetchOrders();
+      alert("Order cancelled successfully.");
+    } catch (error) {
+      alert("Error cancelling order: " + (error.response?.data?.message || error.message));
+      console.error(error);
+    }
+  };
+
   const activeOrders = orders.filter(o => ['Placed', 'Preparing'].includes(o.status));
   const pastOrders = orders.filter(o => !['Placed', 'Preparing'].includes(o.status));
 
@@ -117,6 +130,11 @@ const RestaurantDashboard = () => {
         )}
         {['Ready for Pickup', 'Out for Delivery'].includes(order.status) && (
           <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', margin: 0 }}>Waiting on delivery partner...</p>
+        )}
+        {['Placed', 'Preparing', 'Ready for Pickup'].includes(order.status) && (
+          <button onClick={(e) => cancelOrder(order._id, e)} className="btn btn-danger flex items-center justify-center" style={{ flex: 1, padding: '0.4rem 0.8rem' }}>
+            Cancel Order
+          </button>
         )}
       </div>
     </div>

@@ -33,6 +33,15 @@ const userSchema = mongoose.Schema(
       type: String,
       default: 'Mumbai',
     },
+    location: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number], // [longitude, latitude]
+      },
+    },
   },
   {
     timestamps: true,

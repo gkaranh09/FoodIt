@@ -8,6 +8,7 @@ import UserDashboard from './pages/UserDashboard';
 import RestaurantDashboard from './pages/RestaurantDashboard';
 import DeliveryDashboard from './pages/DeliveryDashboard';
 import Profile from './pages/Profile';
+import Checkout from './pages/Checkout';
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { user } = useContext(AuthContext);
@@ -39,14 +40,15 @@ function App() {
             <Route path="/" element={
               user ? (
                 user.role === 'User' ? <Navigate to="/user-dashboard" /> :
-                user.role === 'RestaurantOwner' ? <Navigate to="/restaurant-dashboard" /> :
-                <Navigate to="/delivery-dashboard" />
+                  user.role === 'RestaurantOwner' ? <Navigate to="/restaurant-dashboard" /> :
+                    <Navigate to="/delivery-dashboard" />
               ) : <Navigate to="/login" />
             } />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/user-dashboard" element={<ProtectedRoute allowedRoles={['User']}><UserDashboard /></ProtectedRoute>} />
+            <Route path="/checkout" element={<ProtectedRoute allowedRoles={['User']}><Checkout /></ProtectedRoute>} />
             <Route path="/restaurant-dashboard" element={<ProtectedRoute allowedRoles={['RestaurantOwner']}><RestaurantDashboard /></ProtectedRoute>} />
             <Route path="/delivery-dashboard" element={<ProtectedRoute allowedRoles={['DeliveryPerson']}><DeliveryDashboard /></ProtectedRoute>} />
           </Routes>

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { AuthContext } from '../context/AuthContext';
-import { ShoppingBag, CheckCircle, Clock, MapPin, CheckSquare, Settings, Minus, Plus, Search } from 'lucide-react';
+import { ShoppingBag, CheckCircle, Clock, MapPin, CheckSquare, Settings, Minus, Plus, Search, X } from 'lucide-react';
 import OrderDetailsLightbox from '../components/OrderDetailsLightbox';
 
 const UserDashboard = () => {
   const { user } = useContext(AuthContext);
+  const navigate = useNavigate();
   const [foods, setFoods] = useState([]);
   const [orders, setOrders] = useState([]);
   const [cart, setCart] = useState([]);
@@ -66,25 +68,19 @@ const UserDashboard = () => {
 
   const cartTotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
 
-  const placeOrder = async () => {
+  const proceedToCheckout = () => {
     if (cart.length === 0) return;
-    
-    // Group by restaurant (assuming simple dummy where all cart items from same restaurant for now, or just pick first)
-    const restaurantId = cart[0].restaurant;
+    navigate('/checkout', { state: { cart, cartTotal } });
+  };
 
+  const cancelOrder = async (orderId) => {
     try {
       const config = { headers: { Authorization: `Bearer ${user.token}` } };
-      await axios.post('/api/orders', {
-        orderItems: cart,
-        restaurantId,
-        totalPrice: cartTotal
-      }, config);
-      
-      setCart([]);
-      fetchOrders(); // refresh order list
-      alert("Payment Successful! Order Placed.");
+      await axios.patch(`/api/orders/${orderId}/cancel`, {}, config);
+      fetchOrders();
+      alert("Order cancelled successfully.");
     } catch (error) {
-      alert("Error placing order");
+      alert("Error cancelling order: " + (error.response?.data?.message || error.message));
       console.error(error);
     }
   };
@@ -96,6 +92,7 @@ const UserDashboard = () => {
       case 'Ready for Pickup': return 'badge-ready';
       case 'Out for Delivery': return 'badge-out';
       case 'Completed': return 'badge-completed';
+      case 'Cancelled': return 'badge-cancelled';
       default: return '';
     }
   };
@@ -107,6 +104,7 @@ const UserDashboard = () => {
       case 'Ready for Pickup': return <ShoppingBag size={16} />;
       case 'Out for Delivery': return <MapPin size={16} />;
       case 'Completed': return <CheckCircle size={16} />;
+      case 'Cancelled': return <X size={16} />;
       default: return <Clock size={16} />;
     }
   };
@@ -179,8 +177,8 @@ const UserDashboard = () => {
                   <span>Total:</span>
                   <span>₹{cartTotal}</span>
                 </div>
-                <button onClick={placeOrder} className="btn btn-success flex items-center justify-center" style={{width: '100%', marginTop: '1rem', gap: '0.5rem'}}>
-                  <CheckCircle size={20} /> Pay Now (Dummy)
+                <button onClick={proceedToCheckout} className="btn btn-success flex items-center justify-center" style={{width: '100%', marginTop: '1rem', gap: '0.5rem'}}>
+                  <CheckCircle size={20} /> Proceed to Checkout
                 </button>
               </div>
             )}
@@ -214,6 +212,16 @@ const UserDashboard = () => {
                     <span style={{fontWeight: 'bold', fontSize: '1.2rem', letterSpacing: '2px'}}>{order.otp}</span>
                   </div>
                 </div>
+                {['Placed', 'Preparing', 'Ready for Pickup'].includes(order.status) && (
+                  <div style={{ marginTop: '1rem', textAlign: 'right' }}>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); cancelOrder(order._id); }} 
+                      className="btn btn-danger" 
+                      style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
+                      Cancel Order
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
             {orders.length === 0 && <p>You haven't ordered anything yet.</p>}

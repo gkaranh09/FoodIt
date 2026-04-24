@@ -1,14 +1,31 @@
 const Order = require('../models/Order');
+const User = require('../models/User');
 
 // @desc    Create new order & simulated payment
 // @route   POST /api/orders
 // @access  Private (User only)
 const placeOrder = async (req, res) => {
   try {
-    const { orderItems, restaurantId, totalPrice } = req.body;
+    const { orderItems, restaurantId, totalPrice, deliveryAddress, deliveryLocation } = req.body;
 
     if (orderItems && orderItems.length === 0) {
       return res.status(400).json({ message: 'No order items' });
+    }
+
+    const restaurantUser = await User.findById(restaurantId);
+    let restaurantLocationObj = undefined;
+    if (restaurantUser && restaurantUser.location && restaurantUser.location.coordinates.length === 2) {
+      restaurantLocationObj = restaurantUser.location;
+    } else {
+      // Dummy Location if restaurant doesn't have one
+      restaurantLocationObj = { type: 'Point', coordinates: [72.8777, 19.0760] };
+    }
+
+    let delLocObj = undefined;
+    if (deliveryLocation && deliveryLocation.lng && deliveryLocation.lat) {
+      delLocObj = { type: 'Point', coordinates: [parseFloat(deliveryLocation.lng), parseFloat(deliveryLocation.lat)] };
+    } else if (req.user.location && req.user.location.coordinates.length === 2) {
+      delLocObj = req.user.location;
     }
 
     // Generate a 6 digit dummy OTP for delivery verification
@@ -22,6 +39,9 @@ const placeOrder = async (req, res) => {
       isPaid: true, // Dummy payment simulated as instant success
       status: 'Placed',
       otp: generatedOtp,
+      deliveryAddress,
+      deliveryLocation: delLocObj,
+      restaurantLocation: restaurantLocationObj
     });
 
     const createdOrder = await order.save();
@@ -99,6 +119,16 @@ const acceptDelivery = async (req, res) => {
 
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
+    }
+    
+    if (order.deliveryPerson) {
+      return res.status(400).json({ message: 'Order already accepted by another partner' });
+    }
+
+    // Check if delivery person already has an active delivery
+    const activeDelivery = await Order.findOne({ deliveryPerson: req.user._id, status: 'Out for Delivery' });
+    if (activeDelivery) {
+      return res.status(400).json({ message: 'You can only take one delivery at a time' });
     }
 
     if (order.status !== 'Ready for Pickup') {
@@ -181,7 +211,23 @@ const getRestaurantOrders = async (req, res) => {
 // @access  Private (Delivery Person only)
 const getPendingDeliveries = async (req, res) => {
   try {
-    const orders = await Order.find({ status: 'Ready for Pickup' })
+    const { lng, lat } = req.query;
+
+    let query = { status: 'Ready for Pickup' };
+    
+    if (lng && lat) {
+      query.restaurantLocation = {
+        $near: {
+          $geometry: {
+             type: "Point",
+             coordinates: [parseFloat(lng), parseFloat(lat)]
+          },
+          $maxDistance: 5000 // 5km
+        }
+      };
+    }
+
+    const orders = await Order.find(query)
       .populate('restaurant', 'name')
       .populate('user', 'name')
       .sort('-createdAt');
@@ -206,6 +252,37 @@ const getMyDeliveries = async (req, res) => {
   }
 };
 
+// @desc    Cancel an order
+// @route   PATCH /api/orders/:id/cancel
+// @access  Private (User or Restaurant Owner)
+const cancelOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+
+    const isUser = order.user.toString() === req.user._id.toString();
+    const isRestaurant = order.restaurant.toString() === req.user._id.toString();
+
+    if (!isUser && !isRestaurant) {
+      return res.status(403).json({ message: 'Not authorized to cancel this order' });
+    }
+
+    if (['Out for Delivery', 'Completed', 'Cancelled'].includes(order.status)) {
+      return res.status(400).json({ message: `Cannot cancel order with status ${order.status}` });
+    }
+
+    order.status = 'Cancelled';
+    const updatedOrder = await order.save();
+
+    res.json({ message: 'Order cancelled successfully', order: updatedOrder });
+  } catch (error) {
+    res.status(500).json({ message: 'Error cancelling order', error: error.message });
+  }
+};
+
 module.exports = {
   placeOrder,
   startPreparing,
@@ -216,4 +293,5 @@ module.exports = {
   getRestaurantOrders,
   getPendingDeliveries,
   getMyDeliveries,
+  cancelOrder,
 };

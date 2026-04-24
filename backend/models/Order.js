@@ -39,18 +39,42 @@ const orderSchema = mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Placed', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Completed'],
+      enum: ['Placed', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Completed', 'Cancelled'],
       default: 'Placed',
     },
     otp: {
       type: String,
       required: false,
     },
+    deliveryLocation: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number], // [longitude, latitude]
+      },
+    },
+    deliveryAddress: {
+      type: String,
+    },
+    restaurantLocation: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number], // [longitude, latitude]
+      },
+    },
   },
   {
     timestamps: true,
   }
 );
+
+orderSchema.index({ restaurantLocation: '2dsphere' });
+orderSchema.index({ deliveryLocation: '2dsphere' });
 
 const Order = mongoose.model('Order', orderSchema);
 

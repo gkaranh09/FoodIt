@@ -10,6 +10,7 @@ const {
   getRestaurantOrders,
   getPendingDeliveries,
   getMyDeliveries,
+  cancelOrder,
 } = require('../controllers/orderController');
 const { protect, restrictTo } = require('../middleware/authMiddleware');
 
@@ -27,5 +28,8 @@ router.get('/deliveries/pending', protect, restrictTo('DeliveryPerson'), getPend
 router.get('/deliveries/mine', protect, restrictTo('DeliveryPerson'), getMyDeliveries);
 router.patch('/:id/accept-delivery', protect, restrictTo('DeliveryPerson'), acceptDelivery);
 router.patch('/:id/verify-delivery', protect, restrictTo('DeliveryPerson'), verifyDeliverAndComplete);
+
+// Route for cancelling an order (User or RestaurantOwner)
+router.patch('/:id/cancel', protect, restrictTo('User', 'RestaurantOwner'), cancelOrder);
 
 module.exports = router;
